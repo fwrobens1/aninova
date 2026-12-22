@@ -29,6 +29,7 @@ Requires Node 18+ and `curl` on PATH (used as the upstream HTTP transport — se
 | Stream sources | `GET /api/media/anime/{slug}/episodes/{n}/sources?provider=koto&lang=sub&server=koto` → opaque token; manifest at `https://og.bakayaro.live/m3u8/{token}` |
 | Subtitles | `GET /api/subtitle?url=https://og.bakayaro.live/stream/{file}` → WebVTT |
 | Comments | `GET https://auth.anikage.cc/api/comments?animeId={anilistId}&episode={n}&limit=20&sort=top` |
+| Schedule | `GET /schedule` (SSR HTML; weekly list embedded as a SvelteKit payload object — parsed server-side into `/api/schedule`) |
 
 Notes discovered along the way:
 - Stream manifests answer with **"forbidden origin"** unless the request carries `Referer/Origin: https://anikage.cc` — the proxy adds them.
@@ -58,15 +59,19 @@ screenshots/           Home / info / watch captures from the verification run
 | `GET /api/subtitle?url=` | WebVTT text |
 | `GET /api/comments?animeId=&episode=` | Episode comments |
 | `GET /api/top?limit=&period=` | Most-viewed slugs |
+| `GET /api/schedule` | Current week's airing schedule, grouped by day (15 min cache) |
 | `GET /api/stream?u=<b64url>` | Playlist rewrite + segment/key/subtitle proxy (sends upstream Referer/Origin, Range passthrough) |
 
 ## Features
 
-- **Home** — auto-rotating hero (banner, clearlogo, score/format/year/eps/genres, Play, More info), Continue watching, Trending now (HOT), New this season, Most popular, Top rated.
+- **Home** — auto-rotating hero (banner art, poster, score/format/year/eps/genres, Watch now, Add to list, info), Continue watching, Trending now, New this season, Most popular, Top rated.
 - **Browse** — debounced search, sort (trending / popular / top rated), 17 genre chips, season, year, format, status; load-more pagination; result count.
 - **Anime page** — cover, banner, alt title, meta chips, genre links, synopsis, episode list (season selector), info panel, More like this.
 - **Watch** — HLS.js player with custom controls (seek with drag, buffer bar, volume, speed, quality levels, source quality, subtitles selector, PiP, fullscreen, keyboard Space/←/→/F/M), Skip Intro, prev/next, auto-next, sub/dub toggle, server chips with EMBED fallback, episode sidebar with search + seasons, resume playback, comments.
-- **Local state** — Continue watching progress and watchlist in `localStorage` (`aninova:progress`, `aninova:watchlist`).
+- **Schedule** — week strip with real dates (today highlighted), local-time airings, airing/upcoming chips, poster + episode + status per row.
+- **Auth** — sign-in / create-account modal (e-mail + password validation, guest mode); session kept in `localStorage` (`aninova:user`).
+- **Design** — dark editorial theme, pill buttons, static skeleton placeholders (no spinner animations), custom scrollbars for the episode list, auth sheet and scroll containers, bottom sheets for filters on mobile.
+- **Local state** — Continue watching progress, watchlist and comments in `localStorage` (`aninova:progress`, `aninova:watchlist`, `aninova:comments:*`).
 - **Schedule / Watchlist** pages; `/` focuses search.
 
 ## Deploying

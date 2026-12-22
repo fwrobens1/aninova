@@ -74,6 +74,59 @@ async function upFetchRaw(url, opts = {}) {
   return { status: r.status, ctype: r.headers.get('content-type') || '', finalUrl: r.url, headers: {}, body: Buffer.from(await r.arrayBuffer()) };
 }
 
+// ---------- schedule page scraper ----------
+// anikage.cc/schedule embeds its weekly listing in the SvelteKit payload as a
+// JS object literal: {type:"data",data:{schedule:[{id,weekStart,weekEnd},
+// {day,schedule:[{episode,airingAt,media:{anilistId,slug,title,episodes,
+// coverImage}}]}]}}. It isn't JSON, so we slice it with day markers and pull
+// the fields we need with a regex instead of eval'ing the whole payload.
+const ENTRY_RE = /\{episode:(\d+),airingAt:(\d+),media:\{anilistId:(\d+),slug:"([^"]+)",title:\{(?:english|romaji|userPreferred):(?:"([^"]*)"|null),[^{}]*\},episodes:(\d+|null),coverImage:\{extraLarge:"([^"]*)"/;
+const DAY_RE = /\{day:"(\w+)",schedule:\[/g;
+
+function parseSchedule(html) {
+  const week = /\{id:"schedule",weekStart:(\d+),weekEnd:(\d+)\}/.exec(html);
+  if (!week) return null;
+  const base = week.index + week[0].length;
+  const marks = [...html.slice(base).matchAll(DAY_RE)];
+  const days = marks.map((m, i) => {
+    const from = base + m.index;
+    const to = i + 1 < marks.length ? base + marks[i + 1].index : html.length;
+    const entries = [];
+    const re = new RegExp(ENTRY_RE.source, 'g');
+    for (const e of html.slice(from, to).matchAll(re)) {
+      entries.push({
+        episode: Number(e[1]),
+        airingAt: Number(e[2]),
+        media: {
+          anilistId: Number(e[3]),
+          slug: e[4],
+          title: e[5] ? { english: e[5] } : {},
+          episodes: e[6] === 'null' ? null : Number(e[6]),
+          cover: e[7],
+        },
+      });
+    }
+    return { day: m[1], entries };
+  });
+  return { weekStart: Number(week[1]), weekEnd: Number(week[2]), days };
+}
+
+async function getSchedule() {
+  const key = 'sched:' + UP;
+  const hit = cache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.body;
+  let html = '';
+  try {
+    const r = await upFetchRaw(`${UP}/schedule`, { headers: { 'accept': 'text/html,application/xhtml+xml,*/*;q=0.8', 'accept-language': 'en-US,en;q=0.9' }, timeout: 30000 });
+    html = r.body.toString('utf8');
+  } catch (e) { return { error: 'schedule fetch failed', message: e.message }; }
+  const parsed = parseSchedule(html);
+  if (!parsed) return { error: 'schedule payload not found' };
+  const out = { ...parsed, generatedAt: Date.now() };
+  cache.set(key, { exp: Date.now() + 15 * 60_000, body: out });
+  return out;
+}
+
 const cache = new Map();
 const inflight = new Map();
 const CURL_HDR = { referer: UP + '/', origin: UP };
@@ -189,6 +242,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- API proxies ----
+    if (p === '/api/schedule') {
+      const body = await getSchedule();
+      return send(res, 200, body);
+    }
     if (p === '/api/browse') {
       const allowed = ['q', 'sort', 'genres', 'season', 'year', 'status', 'format', 'page', 'limit', 'adult', 'type'];
       const qs = new URLSearchParams();
