@@ -12,7 +12,6 @@ const PORT = Number(process.env.PORT || 8080);
 const UP = 'https://anikage.cc';
 const AUTH = 'https://auth.anikage.cc';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const UP_HEADERS = { 'user-agent': UA, referer: UP + '/', origin: UP };
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -24,20 +23,79 @@ const MIME = {
 const b64u = (s) => Buffer.from(s).toString('base64url');
 const unb64u = (s) => Buffer.from(String(s), 'base64url').toString('utf8');
 
-// ---------- tiny upstream fetcher with TTL cache + in-flight dedupe ----------
+// ---------- upstream fetcher: curl transport ----------
+// anikage.cc / auth.anikage.cc sit behind Cloudflare's bot challenge, which
+// rejects Node/undici's TLS fingerprint from datacenter IPs ("Just a moment…",
+// HTTP 403). Spawning curl with a full browser header set passes the challenge
+// reliably from hosts like Render, so every upstream request goes through curl
+// when it is available, with plain fetch as the fallback (local/dev machines).
+
+const CURL = process.env.CURL_BIN || 'curl';
+let curlOk = null;
+function hasCurl() {
+  if (curlOk !== null) return Promise.resolve(curlOk);
+  return new Promise((resolve) => {
+    execFile(CURL, ['--version'], { timeout: 5000 }, (err) => { curlOk = !err; resolve(curlOk); });
+  });
+}
+
+function curlRequest(url, { headers = {}, timeout = 30000, maxBuffer = 64 << 20 } = {}) {
+  const h = {
+    'user-agent': UA,
+    accept: 'application/json, text/plain, */*',
+    'accept-language': 'en-US,en;q=0.9',
+    'sec-ch-ua': '"Chromium";v="131", "Not_A Brand";v="24"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+    'sec-fetch-dest': 'empty',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-site': 'same-origin',
+    ...headers,
+  };
+  const args = ['-sS', '--compressed', '-L', '-m', String(Math.round(timeout / 1000) || 30), '-X', 'GET'];
+  for (const [k, v] of Object.entries(h)) if (v != null) args.push('-H', `${k}: ${v}`);
+  args.push('-w', '\n__CURLMETA__{"code":%{http_code},"ctype":"%{content_type}","url":"%{url_effective}","headers":%{header_json}}', '-o', '-', url);
+  return new Promise((resolve, reject) => {
+    execFile(CURL, args, { maxBuffer, timeout: timeout + 5000, encoding: 'buffer' }, (err, stdout, stderr) => {
+      if (err && !stdout?.length) return reject(new Error(`curl: ${err.message} ${stderr ? String(stderr).slice(0, 200) : ''}`));
+      const marker = Buffer.from('\n__CURLMETA__');
+      const i = stdout.lastIndexOf(marker);
+      if (i < 0) return reject(new Error('curl: missing meta'));
+      let meta = {};
+      try { meta = JSON.parse(stdout.subarray(i + marker.length).toString('utf8')); } catch { return reject(new Error('curl: bad meta')); }
+      resolve({ status: meta.code, ctype: meta.ctype || '', finalUrl: meta.url || url, headers: meta.headers || {}, body: stdout.subarray(0, i) });
+    });
+  });
+}
+
+async function upFetchRaw(url, opts = {}) {
+  if (await hasCurl()) return curlRequest(url, opts);
+  const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json', ...(opts.headers || {}) }, redirect: 'follow' });
+  return { status: r.status, ctype: r.headers.get('content-type') || '', finalUrl: r.url, headers: {}, body: Buffer.from(await r.arrayBuffer()) };
+}
+
 const cache = new Map();
 const inflight = new Map();
+const CURL_HDR = { referer: UP + '/', origin: UP };
 async function upJson(url, { ttl = 60_000, headers = {} } = {}) {
   const hit = cache.get(url);
   if (hit && hit.exp > Date.now()) return hit.body;
   if (inflight.has(url)) return inflight.get(url);
   const p = (async () => {
-    const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json', ...headers } });
-    const text = await r.text();
-    let body;
-    try { body = JSON.parse(text); } catch { body = { error: 'upstream returned non-JSON', status: r.status }; }
-    if (r.ok) cache.set(url, { exp: Date.now() + ttl, body });
-    return body;
+    let last = { error: 'upstream unavailable', status: 0 };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let r;
+      try { r = await upFetchRaw(url, { headers: { ...CURL_HDR, ...headers } }); }
+      catch (e) { last = { error: 'upstream request failed: ' + e.message, status: 0 }; continue; }
+      const text = r.body.toString('utf8');
+      let body;
+      try { body = JSON.parse(text); } catch { body = { error: 'upstream returned non-JSON', status: r.status, upstream: r.ctype }; }
+      if (r.status >= 200 && r.status < 300 && !(body && body.error)) { cache.set(url, { exp: Date.now() + ttl, body }); return body; }
+      last = body;
+      if (r.status !== 403 && r.status !== 429 && r.status !== 503) break;
+      await new Promise((res2) => setTimeout(res2, 700));
+    }
+    return last;
   })().finally(() => inflight.delete(url));
   inflight.set(url, p);
   return p;
@@ -73,29 +131,31 @@ function rewritePlaylist(text, baseUrl) {
 }
 
 async function streamProxy(req, res, target, kind) {
-  const headers = { ...UP_HEADERS };
+  const headers = { ...CURL_HDR };
   if (req.headers.range) headers.range = req.headers.range;
   let up;
   try {
-    up = await fetch(target, { headers, redirect: 'follow' });
+    up = await upFetchRaw(target, { headers, timeout: 45000, maxBuffer: 128 << 20 });
   } catch (e) {
     res.writeHead(502, { 'content-type': 'text/plain' }); res.end('upstream fetch failed: ' + e.message); return;
   }
-  if (!up.ok) {
+  if (up.status < 200 || up.status >= 300) {
     res.writeHead(up.status === 404 ? 404 : 502, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' });
     res.end('upstream ' + up.status); return;
   }
-  const ctype = up.headers.get('content-type') || '';
+  const h = (name) => { const v = up.headers[name.toLowerCase()]; return Array.isArray(v) ? v[0] : v; };
+  const ctype = up.ctype || '';
   const isM3u8 = /mpegurl/i.test(ctype);
-  if (kind === 'auto') kind = isM3u8 ? 'playlist' : 'seg';
-  if (kind === 'playlist' || isM3u8) {
-    const text = await up.text();
-    if (!text.trimStart().startsWith('#EXTM3U')) {
+  const bodyText = up.body.length < 4 << 20 ? up.body.toString('utf8') : '';
+  const looksPlaylist = bodyText.startsWith('#EXTM3U');
+  if (kind === 'auto') kind = (isM3u8 || looksPlaylist) ? 'playlist' : 'seg';
+  if (kind === 'playlist') {
+    if (!looksPlaylist) {
       // not actually a playlist — pass through bytes
       res.writeHead(200, { 'content-type': 'video/mp2t', 'access-control-allow-origin': '*' });
-      res.end(text); return;
+      res.end(up.body); return;
     }
-    const body = rewritePlaylist(text, up.url || target);
+    const body = rewritePlaylist(bodyText, up.finalUrl || target);
     res.writeHead(200, {
       'content-type': 'application/vnd.apple.mpegurl',
       'access-control-allow-origin': '*',
@@ -103,18 +163,17 @@ async function streamProxy(req, res, target, kind) {
     });
     res.end(body); return;
   }
-  // binary segment / key: stream through preserving ranges
+  // binary segment / key: pass through preserving ranges
   const outHeaders = {
     'content-type': kind === 'sub' ? 'text/vtt; charset=utf-8' : (isM3u8 ? 'application/vnd.apple.mpegurl' : (ctype.startsWith('text/') ? 'video/mp2t' : ctype || 'video/mp2t')),
     'access-control-allow-origin': '*',
     'cache-control': 'public, max-age=86400',
   };
-  if (up.headers.get('content-length')) outHeaders['content-length'] = up.headers.get('content-length');
-  if (up.headers.get('content-range')) outHeaders['content-range'] = up.headers.get('content-range');
-  if (up.headers.get('accept-ranges')) outHeaders['accept-ranges'] = up.headers.get('accept-ranges');
+  const cl = h('content-length'); if (cl) outHeaders['content-length'] = cl;
+  const cr = h('content-range'); if (cr) outHeaders['content-range'] = cr;
+  outHeaders['accept-ranges'] = 'bytes';
   res.writeHead(up.status, outHeaders);
-  const buf = Buffer.from(await up.arrayBuffer());
-  res.end(buf);
+  res.end(up.body);
 }
 
 // ---------- HTTP server ----------
@@ -130,28 +189,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- API proxies ----
-    if (p === '/api/debug/curl') {
-      const target = url.searchParams.get('url') || `${UP}/api/media/anime/browse?sort=trending&limit=1`;
-      const out = await new Promise((resolve) => {
-        execFile('curl', ['-sS', '-m', '25', '-A', UA, '-H', 'accept: application/json', '-H', 'accept-language: en-US,en;q=0.9', '-H', `referer: ${UP}/`, '-o', '-', '-w', '\n__META__%{http_code} %{content_type}', target], { maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
-          resolve({ err: err ? String(err.message) : null, stderr: stderr.slice(0, 300), body: stdout.slice(0, 1500) });
-        });
-      });
-      return send(res, 200, out);
-    }
-    if (p === '/api/debug/upstream') {
-      const mode = url.searchParams.get('mode') || '0';
-      const target = url.searchParams.get('url') || `${UP}/api/media/anime/browse?sort=trending&limit=2`;
-      const profiles = [
-        { 'user-agent': UA, accept: 'application/json' },
-        { 'user-agent': UA, accept: 'application/json', 'accept-language': 'en-US,en;q=0.9', referer: UP + '/', origin: UP },
-        { 'user-agent': UA, accept: 'application/json, text/plain, */*', 'accept-language': 'en-US,en;q=0.9', 'sec-ch-ua': '"Chromium";v="131", "Not_A Brand";v="24"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"Windows"', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-origin', referer: UP + '/', origin: UP },
-      ];
-      const h = profiles[Number(mode) % profiles.length];
-      const r = await fetch(target, { headers: h, redirect: 'follow' });
-      const t = await r.text();
-      return send(res, 200, { mode: Number(mode), status: r.status, ctype: r.headers.get('content-type'), server: r.headers.get('server'), cf: r.headers.get('cf-mitigated'), len: t.length, head: t.slice(0, 200) });
-    }
     if (p === '/api/browse') {
       const allowed = ['q', 'sort', 'genres', 'season', 'year', 'status', 'format', 'page', 'limit', 'adult', 'type'];
       const qs = new URLSearchParams();
@@ -199,9 +236,9 @@ const server = http.createServer(async (req, res) => {
       const key = 'sub:' + target;
       let vtt = cache.get(key)?.body;
       if (!vtt) {
-        const r = await fetch(`${UP}/api/subtitle?url=${encodeURIComponent(target)}`, { headers: { ...UP_HEADERS, accept: '*/*' } });
-        vtt = await r.text();
-        if (r.ok) cache.set(key, { exp: Date.now() + 600_000, body: vtt });
+        const r = await upFetchRaw(`${UP}/api/subtitle?url=${encodeURIComponent(target)}`, { headers: CURL_HDR, timeout: 30000 });
+        vtt = r.body.toString('utf8');
+        if (r.status >= 200 && r.status < 300) cache.set(key, { exp: Date.now() + 600_000, body: vtt });
       }
       res.writeHead(200, { 'content-type': 'text/vtt; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=600' });
       res.end(vtt); return;
