@@ -1,0 +1,12 @@
+{
+  "name": "aninova",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted anime streaming front end (design/feature clone of anikage.cc) with a zero-dependency proxy server.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "PORT=8080 node server.mjs"
+  },
+  "engines": { "node": ">=18" }
+}
