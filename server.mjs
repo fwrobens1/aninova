@@ -129,6 +129,19 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- API proxies ----
+    if (p === '/api/debug/upstream') {
+      const mode = url.searchParams.get('mode') || '0';
+      const target = url.searchParams.get('url') || `${UP}/api/media/anime/browse?sort=trending&limit=2`;
+      const profiles = [
+        { 'user-agent': UA, accept: 'application/json' },
+        { 'user-agent': UA, accept: 'application/json', 'accept-language': 'en-US,en;q=0.9', referer: UP + '/', origin: UP },
+        { 'user-agent': UA, accept: 'application/json, text/plain, */*', 'accept-language': 'en-US,en;q=0.9', 'sec-ch-ua': '"Chromium";v="131", "Not_A Brand";v="24"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"Windows"', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-origin', referer: UP + '/', origin: UP },
+      ];
+      const h = profiles[Number(mode) % profiles.length];
+      const r = await fetch(target, { headers: h, redirect: 'follow' });
+      const t = await r.text();
+      return send(res, 200, { mode: Number(mode), status: r.status, ctype: r.headers.get('content-type'), server: r.headers.get('server'), cf: r.headers.get('cf-mitigated'), len: t.length, head: t.slice(0, 200) });
+    }
     if (p === '/api/browse') {
       const allowed = ['q', 'sort', 'genres', 'season', 'year', 'status', 'format', 'page', 'limit', 'adult', 'type'];
       const qs = new URLSearchParams();

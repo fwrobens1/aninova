@@ -42,8 +42,9 @@ const toast = (msg) => { const t = $('#toast'); t.textContent = msg; t.classList
 
 async function api(path) {
   const r = await fetch(path, { headers: { accept: 'application/json' } });
-  if (!r.ok) throw new Error('API ' + r.status);
-  return r.json();
+  const body = await r.json().catch(() => ({ error: 'Bad JSON from API' }));
+  if (!r.ok || (body && body.error)) throw new Error((body && body.error) || 'API ' + r.status);
+  return body;
 }
 
 /* ---------------- progress (localStorage) ---------------- */
@@ -134,12 +135,14 @@ async function renderHome() {
 
   renderContinueWatching();
 
+  const fail = (e) => ({ data: [], _err: e && e.message });
   const [trending, season, popular, top] = await Promise.all([
-    api('/api/browse?sort=trending&limit=20&page=1').catch(() => ({ data: [] })),
-    api(`/api/browse?sort=popular&season=${currentSeason()}&year=${new Date().getFullYear()}&limit=12`).catch(() => ({ data: [] })),
-    api('/api/browse?sort=popular&limit=20&page=1').catch(() => ({ data: [] })),
-    api('/api/browse?sort=score&limit=20&page=1').catch(() => ({ data: [] })),
+    api('/api/browse?sort=trending&limit=20&page=1').catch(fail),
+    api(`/api/browse?sort=popular&season=${currentSeason()}&year=${new Date().getFullYear()}&limit=12`).catch(fail),
+    api('/api/browse?sort=popular&limit=20&page=1').catch(fail),
+    api('/api/browse?sort=score&limit=20&page=1').catch(fail),
   ]);
+  const allFailed = [trending, season, popular, top].every((x) => !x.data.length);
 
   $('#rowTrending').innerHTML = trending.data.map((x) => card(x)).join('');
   const sGrid = $('#gridSeason'); sGrid.style.padding = ''; sGrid.innerHTML = season.data.map((x) => card(x)).join('');
@@ -148,7 +151,11 @@ async function renderHome() {
 
   // Hero: top 5 trending, enriched with synopsis/logo
   const heroes = trending.data.slice(0, 5);
-  if (!heroes.length) { $('#hero').innerHTML = '<div class="empty"><h3>Nothing to show</h3><p>Upstream returned no results.</p></div>'; return; }
+  if (!heroes.length) {
+    const msg = allFailed ? 'The upstream catalogue is not answering right now. Try again in a moment.' : 'Upstream returned no results.';
+    $('#hero').innerHTML = `<div class="empty" style="display:grid;place-items:center;height:100%"><div><h3>Nothing to show</h3><p>${esc(msg)}</p><button class="btn btn-ghost btn-sm" onclick="location.reload()" style="margin-top:10px">Retry</button></div></div>`;
+    return;
+  }
   const infos = await Promise.all(heroes.map((h) => api(`/api/anime/${h.slug}`).then((d) => d.anime).catch(() => h)));
   let idx = 0, timer;
   const paint = () => {
