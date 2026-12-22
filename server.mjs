@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, 'public');
@@ -129,6 +130,15 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- API proxies ----
+    if (p === '/api/debug/curl') {
+      const target = url.searchParams.get('url') || `${UP}/api/media/anime/browse?sort=trending&limit=1`;
+      const out = await new Promise((resolve) => {
+        execFile('curl', ['-sS', '-m', '25', '-A', UA, '-H', 'accept: application/json', '-H', 'accept-language: en-US,en;q=0.9', '-H', `referer: ${UP}/`, '-o', '-', '-w', '\n__META__%{http_code} %{content_type}', target], { maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
+          resolve({ err: err ? String(err.message) : null, stderr: stderr.slice(0, 300), body: stdout.slice(0, 1500) });
+        });
+      });
+      return send(res, 200, out);
+    }
     if (p === '/api/debug/upstream') {
       const mode = url.searchParams.get('mode') || '0';
       const target = url.searchParams.get('url') || `${UP}/api/media/anime/browse?sort=trending&limit=2`;
