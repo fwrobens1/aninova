@@ -11,7 +11,9 @@ node server.mjs          # http://127.0.0.1:8080
 PORT=3000 node server.mjs
 ```
 
-Requires Node 18+ (built-in `fetch`). No `npm install` needed.
+Requires Node 18+ and `curl` on PATH (used as the upstream HTTP transport — see note below). No `npm install` needed. The included `Dockerfile` installs curl.
+
+> **Why curl?** anikage.cc / auth.anikage.cc are behind Cloudflare's bot challenge, which answers Node/undici's TLS fingerprint from datacenter IPs with a 403 "Just a moment…" page. The server shells out to `curl` with a browser-like header set, which passes the challenge (verified on Render); if `curl` is missing it falls back to `fetch`.
 
 ## How it was reverse engineered
 
@@ -56,7 +58,7 @@ screenshots/           Home / info / watch captures from the verification run
 | `GET /api/subtitle?url=` | WebVTT text |
 | `GET /api/comments?animeId=&episode=` | Episode comments |
 | `GET /api/top?limit=&period=` | Most-viewed slugs |
-| `GET /api/stream?u=<b64url>` | Playlist rewrite + segment/key/subtitle proxy (sends upstream Referer/Origin) |
+| `GET /api/stream?u=<b64url>` | Playlist rewrite + segment/key/subtitle proxy (sends upstream Referer/Origin, Range passthrough) |
 
 ## Features
 
