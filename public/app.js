@@ -25,6 +25,14 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
   heart: '<path d="M12 20s-7-4.4-7-9.3A4.2 4.2 0 0 1 12 7.8a4.2 4.2 0 0 1 7 2.9C19 15.6 12 20 12 20Z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
+  home: '<path d="m3 10.5 9-7 9 7V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  bookmark: '<path d="M6 4h12v17l-6-4-6 4Z"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  sparkles: '<path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 16v4M17 18h4"/>',
+  reply: '<path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 7 7v3"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
 };
 const svg = (name, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
@@ -121,19 +129,20 @@ function rowsSkeleton(n = 8) {
 
 function renderTopbar() {
   const route = location.hash.replace(/^#/, '') || '/';
-  const active = (p) => (route === p || (p !== '/' && route.startsWith(p)) ? ' class="active"' : '');
+  const isActive = (p) => p === '/' ? route === '/' || route === '' : p === '/browse' ? route.startsWith('/browse') || route.startsWith('/anime/') || route.startsWith('/watch/') : route === p || route.startsWith(p + '/') || route.startsWith(p + '?');
+  const link = (href, label, key) => `<a href="${href}"${isActive(key) ? ' class="active" aria-current="page"' : ''}>${label}</a>`;
   const user = getUser();
   topbar.innerHTML = `
     <a class="brand" href="#/"><span class="mark">A</span><span>Ani<span class="accent">Nova</span></span></a>
-    <nav class="navlinks">
-      <a href="#/"${active('/')}>Home</a>
-      <a href="#/browse"${active('/browse')}>Anime</a>
-      <a href="#/schedule"${active('/schedule')}>Schedule</a>
-      <a href="#/watchlist"${active('/watchlist')}>My list</a>
+    <nav class="navlinks" aria-label="Primary">
+      ${link('#/', 'Home', '/')}
+      ${link('#/browse', 'Anime', '/browse')}
+      ${link('#/schedule', 'Schedule', '/schedule')}
+      ${link('#/watchlist', 'My list', '/watchlist')}
     </nav>
     <div class="spacer"></div>
     <button class="iconbtn" id="searchBtn" title="Search" aria-label="Search">${svg('search')}</button>
-    <button class="iconbtn" id="randomBtn" title="Surprise me" aria-label="Surprise me">${svg('clock')}</button>
+    <button class="iconbtn" id="randomBtn" title="Surprise me" aria-label="Surprise me">${svg('sparkles')}</button>
     ${user ? `<div class="acct" id="acct">
         <button class="avatar-btn" id="acctBtn" aria-haspopup="true">
           <span class="avatar-sm">${esc((user.name || 'U')[0].toUpperCase())}</span>
@@ -143,15 +152,24 @@ function renderTopbar() {
         <div class="acct-menu" id="acctMenu">
           <div class="acct-head"><b>${esc(user.name || 'Guest')}</b><span>${esc(user.email || '')}</span></div>
           <a href="#/watchlist">${svg('bookmark')}My list</a>
-          <button id="acctRandom">${svg('clock')}Surprise me</button>
+          <button id="acctRandom">${svg('sparkles')}Surprise me</button>
           <button id="acctSignout">${svg('user')}Sign out</button>
         </div>
-      </div>` : `<button class="btn btn-primary btn-sm" id="signinBtn">${svg('user')}Sign in</button>`}`;
+      </div>` : `<button class="btn btn-primary btn-sm signin" id="signinBtn">${svg('user')}Sign in</button>`}`;
+  const mnav = $('#mobilenav');
+  if (mnav) {
+    mnav.innerHTML = [
+      ['#/', 'Home', 'home', '/'],
+      ['#/browse', 'Anime', 'grid', '/browse'],
+      ['#/schedule', 'Schedule', 'calendar', '/schedule'],
+      ['#/watchlist', 'My list', 'heart', '/watchlist'],
+    ].map(([href, label, icon, key]) => `<a href="${href}"${isActive(key) ? ' class="active" aria-current="page"' : ''} aria-label="${label}">${svg(icon)}<span>${label}</span></a>`).join('');
+  }
   $('#searchBtn').addEventListener('click', openSearch);
   $('#randomBtn').addEventListener('click', surprise);
   if (user) {
     $('#acctBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#acctMenu').classList.toggle('open'); });
-    document.addEventListener('click', (e) => { if (!e.target.closest('.acct')) $('#acctMenu').classList.remove('open'); });
+    document.addEventListener('click', (e) => { if (!e.target.closest('.acct')) $('#acctMenu')?.classList.remove('open'); });
     $('#acctRandom').addEventListener('click', surprise);
     $('#acctSignout').addEventListener('click', () => { setUser(null); toast('Signed out'); location.hash = '#/'; });
   } else {
@@ -240,8 +258,8 @@ async function renderHome() {
       </div>
       <p class="hero-desc">${esc(stripHtml(a.description).slice(0, 420))}</p>
       <div class="hero-actions">
-        <a class="btn btn-primary btn-lg" href="#/watch/${esc(a.slug)}?ep=1">${svg('play')}Watch now</a>
-        <button class="btn btn-outline btn-lg" data-wl="${esc(a.slug)}">${svg(getWatchlist().some((x) => x.slug === a.slug) ? 'check' : 'heart')}${getWatchlist().some((x) => x.slug === a.slug) ? 'In list' : 'Add to list'}</button>
+        <a class="btn btn-accent btn-lg" href="#/watch/${esc(a.slug)}?ep=1">${svg('play')}Watch now</a>
+        <button class="btn btn-soft btn-lg" data-wl="${esc(a.slug)}">${svg(getWatchlist().some((x) => x.slug === a.slug) ? 'check' : 'heart')}${getWatchlist().some((x) => x.slug === a.slug) ? 'In list' : 'Add to list'}</button>
         <a class="btn btn-ghost btn-lg" href="#/anime/${esc(a.slug)}" title="More info" aria-label="More info">${svg('info')}</a>
       </div>`;
     $$('#heroDots button').forEach((b, i) => b.classList.toggle('on', i === idx));
@@ -282,25 +300,100 @@ const browseState = { items: [], page: 1, hasNext: false, loading: false };
 async function renderBrowse(params) {
   const q = params.get('q') || '', sort = params.get('sort') || 'trending';
   const genres = params.get('genres') || '', season = params.get('season') || '', year = params.get('year') || '', format = params.get('format') || '', status = params.get('status') || '';
+  const state = { genres: genres ? genres.split(',') : [], season, year, format, status };
+  const filterCount = state.genres.length + (season ? 1 : 0) + (year ? 1 : 0) + (format ? 1 : 0) + (status ? 1 : 0);
+
   app.innerHTML = `<div class="page-head wrap"><h1>${q ? `Results for “${esc(q)}”` : 'Browse anime'}</h1><p>${q ? 'Matching titles from the catalogue.' : 'Filter by genre, season, format and status.'}</p></div>
     <div class="browse-tools wrap">
-      <div class="segmented" role="tablist">${Object.entries(SORTS).map(([k, v]) => `<button data-sort="${k}" class="${k === sort ? 'on' : ''}">${v}</button>`).join('')}</div>
-      <button class="search-trigger" id="openSearch">${svg('search')}<span>Search catalogue…</span><kbd>/</kbd></button>
-      <div class="tool-spacer"></div>
-      <button class="filter-btn" id="openFilters">${svg('grid')}Filters<span class="badge-dot hidden" id="filterCount">0</span></button>
+      <form class="browse-search" id="browseSearchForm" role="search">
+        ${svg('search')}
+        <input id="browseSearch" type="search" placeholder="Search anime…" value="${esc(q)}" aria-label="Search anime" autocomplete="off"/>
+        ${q ? `<button type="button" class="clear-q" id="clearQ" aria-label="Clear search">${svg('close')}</button>` : `<kbd>/</kbd>`}
+      </form>
+      <div class="segmented" role="tablist" aria-label="Sort order">${Object.entries(SORTS).map(([k, v]) => `<button data-sort="${k}" class="${k === sort ? 'on' : ''}" role="tab" aria-selected="${k === sort}">${v}</button>`).join('')}</div>
+      <button class="filter-btn" id="openFilters" aria-expanded="false" aria-controls="filtersPanel">${svg('grid')}Filters${filterCount ? `<span class="badge-dot" id="filterCount">${filterCount}</span>` : ''}</button>
     </div>
-    <div class="results-bar wrap" id="binfo"><span class="strong">Loading…</span></div>
+    <div class="wrap"><div class="filters-panel hidden" id="filtersPanel">
+      <div class="filters-grid">
+        <div class="filter-group"><h4>Genre</h4><div class="chip-grid">${GENRES.map((g) => `<button class="chip ${state.genres.includes(g) ? 'on' : ''}" data-genre="${g}" aria-pressed="${state.genres.includes(g)}">${g}</button>`).join('')}</div></div>
+        <div class="filter-group"><h4>Season</h4><div class="chip-grid">${['WINTER', 'SPRING', 'SUMMER', 'FALL'].map((s) => `<button class="chip ${state.season === s ? 'on' : ''}" data-season="${s}" aria-pressed="${state.season === s}">${s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
+        <div class="filter-group"><h4>Format</h4><div class="chip-grid">${['TV', 'MOVIE', 'OVA', 'ONA', 'SPECIAL'].map((f) => `<button class="chip ${state.format === f ? 'on' : ''}" data-format="${f}" aria-pressed="${state.format === f}">${f}</button>`).join('')}</div></div>
+        <div class="filter-group"><h4>Status</h4><div class="chip-grid">${[['RELEASING', 'Airing'], ['FINISHED', 'Finished'], ['NOT_YET_RELEASED', 'Upcoming']].map(([v, l]) => `<button class="chip ${state.status === v ? 'on' : ''}" data-status="${v}" aria-pressed="${state.status === v}">${l}</button>`).join('')}</div></div>
+        <div class="filter-group"><h4>Year</h4><div class="chip-grid year-grid">${Array.from({ length: 22 }, (_, i) => new Date().getFullYear() - i).map((y) => `<button class="chip ${state.year === String(y) ? 'on' : ''}" data-year="${y}" aria-pressed="${state.year === String(y)}">${y}</button>`).join('')}</div></div>
+      </div>
+      <div class="filters-foot"><button class="btn btn-soft btn-sm" id="clearFilters">Clear all</button><button class="btn btn-accent btn-sm" id="applyFilters">Show results</button></div>
+    </div></div>
+    <div class="wrap"><div class="active-filters" id="activeFilters"></div></div>
+    <div class="results-bar wrap" id="binfo"><span class="sk sk-line" style="width:120px"></span></div>
     <div class="grid wrap" id="bgrid">${rowsSkeleton(12)}</div>
     <div class="loadmore" id="bmore"></div>`;
 
   browseState.items = []; browseState.page = 1; browseState.hasNext = false; browseState.loading = false;
-  const build = () => { const p = new URLSearchParams(); if (q) p.set('q', q); p.set('sort', sort); if (genres) p.set('genres', genres); if (season) p.set('season', season); if (year) p.set('year', year); if (format) p.set('format', format); if (status) p.set('status', status); return p; };
+  const makeParams = (over = {}) => {
+    const cur = { q, sort, genres: state.genres.join(','), season: state.season, year: state.year, format: state.format, status: state.status, ...over };
+    const p = new URLSearchParams();
+    for (const k of ['q', 'sort', 'genres', 'season', 'year', 'format', 'status']) if (cur[k]) p.set(k, cur[k]);
+    return p;
+  };
+  const go = (over) => { const nav = '#/browse?' + makeParams(over).toString(); if (location.hash === nav) load(true); else location.hash = nav; };
+
+  // active filter chips
+  const af = [];
+  state.genres.forEach((g) => af.push(['genre', g, g]));
+  if (state.season) af.push(['season', state.season, state.season[0] + state.season.slice(1).toLowerCase()]);
+  if (state.format) af.push(['format', state.format, state.format]);
+  if (state.year) af.push(['year', state.year, state.year]);
+  if (state.status) af.push(['status', state.status, state.status === 'RELEASING' ? 'Airing' : state.status === 'FINISHED' ? 'Finished' : 'Upcoming']);
+  const afBox = $('#activeFilters');
+  if (af.length) {
+    afBox.innerHTML = af.map(([k, v, l]) => `<button class="af-chip" data-k="${k}" data-v="${esc(v)}">${esc(l)}${svg('close')}</button>`).join('') + `<button class="af-clear" id="afClear">Clear all</button>`;
+    afBox.addEventListener('click', (e) => {
+      if (e.target.closest('#afClear')) return go({ genres: '', season: '', year: '', format: '', status: '' });
+      const chipEl = e.target.closest('.af-chip'); if (!chipEl) return;
+      const k = chipEl.dataset.k, v = chipEl.dataset.v;
+      if (k === 'genre') go({ genres: state.genres.filter((x) => x !== v).join(',') });
+      else go({ [k]: '' });
+    });
+  }
+
+  // inline filters panel
+  const panel = $('#filtersPanel');
+  const filterBtn = $('#openFilters');
+  filterBtn.addEventListener('click', () => { const hidden = panel.classList.toggle('hidden'); filterBtn.setAttribute('aria-expanded', String(!hidden)); });
+  panel.addEventListener('click', (e) => {
+    const c = e.target.closest('.chip'); if (!c) return;
+    const key = c.dataset.genre ? 'genre' : c.dataset.season ? 'season' : c.dataset.year ? 'year' : c.dataset.format ? 'format' : 'status';
+    const val = c.dataset.genre || c.dataset.season || c.dataset.year || c.dataset.format || c.dataset.status;
+    if (key === 'genre') {
+      state.genres = state.genres.includes(val) ? state.genres.filter((x) => x !== val) : [...state.genres, val];
+      c.classList.toggle('on'); c.setAttribute('aria-pressed', String(c.classList.contains('on')));
+    } else {
+      state[key] = state[key] === val ? '' : val;
+      panel.querySelectorAll(`[data-${key}]`).forEach((x) => { x.classList.toggle('on', x.dataset[key] === state[key]); x.setAttribute('aria-pressed', String(x.dataset[key] === state[key])); });
+    }
+  });
+  $('#clearFilters').addEventListener('click', () => {
+    state.genres = []; state.season = state.year = state.format = state.status = '';
+    panel.querySelectorAll('.chip').forEach((c) => { c.classList.remove('on'); c.setAttribute('aria-pressed', 'false'); });
+  });
+  $('#applyFilters').addEventListener('click', () => go());
+
+  // inline search
+  const searchForm = $('#browseSearchForm'), searchInput = $('#browseSearch');
+  searchForm.addEventListener('submit', (e) => { e.preventDefault(); const nv = searchInput.value.trim(); if (nv !== q) go({ q: nv }); });
+  $('#clearQ')?.addEventListener('click', () => go({ q: '' }));
+
+  // sort
+  $$('.segmented button').forEach((b) => b.addEventListener('click', () => {
+    $$('.segmented button').forEach((x) => x.classList.toggle('on', x === b));
+    go({ sort: b.dataset.sort });
+  }));
 
   const load = async (reset) => {
     if (browseState.loading) return;
     browseState.loading = true;
     if (reset) { browseState.items = []; browseState.page = 1; $('#bgrid').innerHTML = rowsSkeleton(12); $('#bmore').innerHTML = ''; }
-    const p = build(); p.set('limit', '24'); p.set('page', browseState.page);
+    const p = makeParams(); p.set('limit', '24'); p.set('page', browseState.page);
     try {
       const d = await api('/api/browse?' + p);
       if (reset) $('#bgrid').innerHTML = '';
@@ -316,45 +409,6 @@ async function renderBrowse(params) {
     }
     browseState.loading = false;
   };
-
-  $$('.segmented button').forEach((b) => b.addEventListener('click', () => {
-    $$('.segmented button').forEach((x) => x.classList.toggle('on', x === b));
-    const p = build(); p.set('sort', b.dataset.sort);
-    const nav = '#/browse?' + p.toString();
-    if (location.hash === nav) load(true); else location.hash = nav;
-  }));
-
-  const openFilters = () => {
-    const state = { genres: genres ? genres.split(',') : [], season, year, format, status };
-    const overlay = openModal(`
-      <div class="sheet-head"><h3>Filters</h3><button class="modal-close" data-close aria-label="Close">${svg('close')}</button></div>
-      <div class="sheet-body">
-        <div class="sheet-section"><h4>Genre</h4><div class="chip-grid">${GENRES.map((g) => `<button class="chip ${state.genres.includes(g) ? 'on' : ''}" data-genre="${g}">${g}</button>`).join('')}</div></div>
-        <div class="sheet-section"><h4>Season</h4><div class="chip-grid">${['WINTER', 'SPRING', 'SUMMER', 'FALL'].map((s) => `<button class="chip ${state.season === s ? 'on' : ''}" data-season="${s}">${s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
-        <div class="sheet-section"><h4>Year</h4><div class="chip-grid year-grid">${Array.from({ length: 22 }, (_, i) => new Date().getFullYear() - i).map((y) => `<button class="chip ${state.year === String(y) ? 'on' : ''}" data-year="${y}">${y}</button>`).join('')}</div></div>
-        <div class="sheet-section"><h4>Format</h4><div class="chip-grid">${['TV', 'MOVIE', 'OVA', 'ONA', 'SPECIAL'].map((f) => `<button class="chip ${state.format === f ? 'on' : ''}" data-format="${f}">${f}</button>`).join('')}</div></div>
-        <div class="sheet-section"><h4>Status</h4><div class="chip-grid airing">${[['RELEASING', 'Airing'], ['FINISHED', 'Finished'], ['NOT_YET_RELEASED', 'Upcoming']].map(([v, l]) => `<button class="chip ${state.status === v ? 'on' : ''}" data-status="${v}">${l}</button>`).join('')}</div></div>
-      </div>
-      <div class="sheet-foot"><button class="btn btn-soft" id="clearFilters">Clear</button><button class="btn btn-primary" id="applyFilters">Show results</button></div>`, { wide: true });
-    overlay.querySelector('[data-close]').addEventListener('click', closeModal);
-    const ch = overlay.querySelectorAll('.chip');
-    ch.forEach((c) => c.addEventListener('click', () => {
-      const key = c.dataset.genre ? 'genre' : c.dataset.season ? 'season' : c.dataset.year ? 'year' : c.dataset.format ? 'format' : 'status';
-      const val = c.dataset.genre || c.dataset.season || c.dataset.year || c.dataset.format || c.dataset.status;
-      if (key === 'genre') state.genres = state.genres.includes(val) ? state.genres.filter((x) => x !== val) : [...state.genres, val];
-      else state[key] = val;
-      c.classList.toggle('on', !c.classList.contains('on'));
-    }));
-    overlay.querySelector('#clearFilters').addEventListener('click', () => { Object.assign(state, { genres: [], season: '', year: '', format: '', status: '' }); ch.forEach((c) => c.classList.remove('on')); });
-    overlay.querySelector('#applyFilters').addEventListener('click', () => {
-      const p = new URLSearchParams(); if (q) p.set('q', q);
-      p.set('sort', sort); if (state.genres.length) p.set('genres', state.genres.join(',')); if (state.season) p.set('season', state.season); if (state.year) p.set('year', state.year); if (state.format) p.set('format', state.format); if (state.status) p.set('status', state.status);
-      const nav = '#/browse?' + p.toString();
-      closeModal(); if (location.hash === nav) load(true); else location.hash = nav;
-    });
-  };
-  $('#openFilters').addEventListener('click', openFilters);
-  $('#openSearch').addEventListener('click', openSearch);
   await load(true);
 }
 
@@ -547,15 +601,14 @@ async function renderSchedule() {
     if (!days.length) throw new Error('No schedule data');
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const order = ['saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
+    const todayName = today.toLocaleDateString(undefined, { weekday: 'long' }).toLowerCase();
+    const weekStart = new Date(today); weekStart.setDate(today.getDate() - ((today.getDay() + 1) % 7));
     const daysWithDates = days.map((day) => {
-      const target = day.day.toLowerCase();
-      let diff = (today.getDay() + 6 - order.indexOf(target)) % 7;
-      if (diff > 3) diff -= 7;
-      const dt = new Date(today); dt.setDate(today.getDate() + diff);
+      const dt = new Date(weekStart);
+      dt.setDate(weekStart.getDate() + order.indexOf(day.day.toLowerCase()));
       return { ...day, date: dt };
     }).sort((a, b) => a.date - b.date);
-    const todayName = today.toLocaleDateString(undefined, { weekday: 'long' });
-    let sel = daysWithDates.find((x) => x.day.toLowerCase() === todayName.toLowerCase())?.day || daysWithDates[0].day;
+    let sel = daysWithDates.find((x) => x.day.toLowerCase() === todayName)?.day || daysWithDates[0].day;
     const entriesFor = (day) => day.entries.slice().sort((a, b) => (a.airingAt || 0) - (b.airingAt || 0));
     const chip = (x) => { const live = (x.airingAt || 0) * 1000 <= Date.now(); return `<span class="status-chip ${live ? 'live' : 'up'}">${live ? 'Aired' : 'Upcoming'}</span>`; };
     app.innerHTML = `<div class="wrap sched-head"><h1>Schedule</h1><p>Times are shown in your local time.</p></div>
@@ -563,7 +616,7 @@ async function renderSchedule() {
         <div class="week" id="weekStrip">${daysWithDates.map((day) => {
           const dt = day.date;
           const isToday = day.day.toLowerCase() === todayName.toLowerCase();
-          return `<button class="day-card ${isToday ? 'on' : ''}" data-day="${esc(day.day)}">
+          return `<button class="day-card ${isToday ? 'on' : ''}" data-day="${esc(day.day)}" aria-pressed="${isToday}">
             ${isToday ? '<span class="today">Today</span>' : ''}
             <div class="dname">${esc(day.day)}</div>
             <div class="ddate">${dt.getDate()}</div>
@@ -587,7 +640,7 @@ async function renderSchedule() {
           <div class="status">${chip(e)}</div>
         </a>`;
       }).join('') || `<div class="empty" style="padding:40px 0"><h3>No episodes this day</h3></div>`;
-      $$('#weekStrip .day-card').forEach((b) => b.classList.toggle('on', b.dataset.day === sel));
+      $$('#weekStrip .day-card').forEach((b) => { const on = b.dataset.day === sel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     };
     $$('#weekStrip .day-card').forEach((b) => b.addEventListener('click', () => { sel = b.dataset.day; paint(); }));
     paint();
@@ -603,14 +656,14 @@ const SERVER_LABELS = { koto: 'Koto', rai: 'Rai', kage: 'Kage', kite: 'Kite', ke
 async function renderWatch(slug, params) {
   const epNum = Number(params.get('ep') || 1);
   document.title = 'Watch — AniNova';
-  app.innerHTML = `<div class="wrap"><div class="watch"><div>
+  app.innerHTML = `<div class="wrap"><div class="watch"><div class="watch-main">
       <div class="player-shell paused" id="playerShell">
         <div class="player-loading"><div class="load-card"><img id="loadImg" alt=""/><div class="t"><span class="dot"></span>Preparing playback…</div></div></div>
       </div>
+      <div id="watchMeta"></div>
     </div>
     <aside class="side"><div class="side-head"><h3>Episodes</h3><span class="count" id="epCount"></span></div><div class="side-search"><input id="epSearch" placeholder="Search episodes…" aria-label="Search episodes"/></div><div class="side-list" id="epList"></div></aside></div>
-    <div class="wrap"><div id="watchMeta"></div></div>
-    <div class="wrap"><section class="comments" id="comments"></section></div></div>`;
+    <section class="comments" id="comments"></section></div>`;
 
   let anime, eps = [];
   try {
@@ -632,17 +685,27 @@ async function renderWatch(slug, params) {
 
   $('#watchMeta').innerHTML = `
     <div class="watch-top">
-      <div><h1 class="watch-title">${esc(ep.title || 'Episode ' + ep.number)}</h1>
-        <div class="watch-sub"><a href="#/anime/${esc(slug)}">${esc(title)}</a><span>·</span><span>Episode ${ep.number}${ep.seasonName ? ' · ' + esc(ep.seasonName) : ''}</span>${ep.airDate ? `<span>·</span><span>${esc(fmtDate(ep.airDate))}</span>` : ''}${ep.rating ? `<span>·</span><span style="color:#ffd166">★ ${Number(ep.rating).toFixed(1)}</span>` : ''}</div>
-      </div>
-      <div class="watch-actions">
-        <div class="seg2" id="langSeg"></div>
-        ${prevEp ? `<a class="btn btn-outline btn-sm" href="#/watch/${esc(slug)}?ep=${prevEp.number}">${svg('prev')}Previous</a>` : ''}
-        ${nextEp ? `<a class="btn btn-outline btn-sm" href="#/watch/${esc(slug)}?ep=${nextEp.number}">Next ${svg('next')}</a>` : ''}
-        <a class="btn btn-ghost btn-sm" href="#/anime/${esc(slug)}">${svg('info')}Series</a>
+      <div>
+        <div class="watch-eyebrow"><a href="#/anime/${esc(slug)}">${esc(title)}</a><span>·</span><span>Episode ${ep.number}${ep.seasonName ? ' · ' + esc(ep.seasonName) : ''}</span></div>
+        <h1 class="watch-title">${esc(ep.title || 'Episode ' + ep.number)}</h1>
+        <div class="watch-sub">${ep.airDate ? `<span>${esc(fmtDate(ep.airDate))}</span>` : ''}${ep.rating ? `<span class="rating">${svg('star')}${Number(ep.rating).toFixed(1)}</span>` : ''}${ep.isFiller ? '<span class="pill">Filler</span>' : ''}</div>
       </div>
     </div>
-    <div class="servers" id="serverChips"></div>
+    <div class="watch-actions" role="group" aria-label="Episode controls">
+      <div class="ctrl-group">
+        ${prevEp ? `<a class="btn btn-soft" href="#/watch/${esc(slug)}?ep=${prevEp.number}" aria-label="Previous episode">${svg('prev')}Previous</a>` : ''}
+        ${nextEp ? `<a class="btn btn-accent" href="#/watch/${esc(slug)}?ep=${nextEp.number}" aria-label="Next episode: episode ${nextEp.number}">Next episode ${svg('next')}</a>` : `<span class="btn btn-soft" aria-disabled="true">Last episode</span>`}
+      </div>
+      <div class="ctrl-group audio-group">
+        <span class="ctrl-label">Audio</span>
+        <div class="seg2 seg-lg" id="langSeg" role="group" aria-label="Audio track"></div>
+      </div>
+      <a class="btn btn-ghost series-link" href="#/anime/${esc(slug)}">${svg('info')}Series</a>
+    </div>
+    <div class="server-panel">
+      <div class="server-head"><span class="ctrl-label">Servers</span><span class="tiny muted">Pick another source if playback fails</span></div>
+      <div class="servers" id="serverChips" role="group" aria-label="Streaming servers"></div>
+    </div>
     ${ep.description ? `<p class="watch-desc clamped" id="epDesc">${esc(stripHtml(ep.description))}</p><button class="link-btn" id="descToggle">Show more</button>` : ''}`;
 
   const seasons = [...new Set(eps.map((e) => e.seasonName || 'Season ' + (e.seasonNumber || 1)))];
@@ -668,7 +731,7 @@ async function renderWatch(slug, params) {
   let activeServer = (servers.find((s) => s.default) || servers[0] || { id: 'koto', providerId: 'koto', subTypes: ['sub', 'dub'] });
   let lang = (activeServer.subTypes || ['sub']).includes('sub') ? 'sub' : 'dub';
   const paintServers = () => {
-    $('#serverChips').innerHTML = servers.length ? servers.map((s) => `<button class="srv${s.id === activeServer.id ? ' on' : ''}" data-id="${esc(s.id)}">${esc(s.label || SERVER_LABELS[s.id] || s.id)}${s.embed ? '<span class="tag">EMBED</span>' : ''}</button>`).join('') : '<span class="muted small">No servers reported</span>';
+    $('#serverChips').innerHTML = servers.length ? servers.map((s) => `<button type="button" class="srv${s.id === activeServer.id ? ' on' : ''}" data-id="${esc(s.id)}" aria-pressed="${s.id === activeServer.id}">${esc(s.label || SERVER_LABELS[s.id] || s.id)}${s.embed ? '<span class="tag">EMBED</span>' : ''}</button>`).join('') : '<span class="muted small">No servers reported</span>';
     $$('#serverChips .srv').forEach((b) => b.addEventListener('click', () => {
       activeServer = servers.find((s) => s.id === b.dataset.id);
       const st = activeServer.subTypes || ['sub', 'dub'];
@@ -679,7 +742,7 @@ async function renderWatch(slug, params) {
   const paintLang = () => {
     const st = activeServer.subTypes || ['sub'];
     const seg = $('#langSeg'); seg.style.display = st.length > 1 ? '' : 'none';
-    seg.innerHTML = st.map((l) => `<button class="${l === lang ? 'on' : ''}" data-l="${l}">${l === 'sub' ? 'Sub' : 'Dub'}</button>`).join('');
+    seg.innerHTML = st.map((l) => `<button type="button" class="${l === lang ? 'on' : ''}" data-l="${l}" aria-pressed="${l === lang}">${l === 'sub' ? 'Sub' : 'Dub'}</button>`).join('');
     $$('#langSeg button').forEach((b) => b.addEventListener('click', () => { lang = b.dataset.l; paintLang(); player.load(activeServer, lang); }));
   };
   paintServers(); paintLang();
@@ -694,18 +757,24 @@ async function renderWatch(slug, params) {
   let upComments = [];
   const paintComments = () => {
     const cs = [...localComments(), ...upComments];
-    cbox.innerHTML = `<h3>Comments <span class="pill">${cs.length}</span></h3>
-      <form id="commentForm" class="panel" style="margin-bottom:18px">
-        <label class="tiny muted" style="display:block;margin:0 0 8px">Your message</label>
-        <textarea id="commentText" rows="3" placeholder="Share thoughts about this episode…" style="width:100%;border-radius:11px;background:var(--bg-2);border:1px solid var(--line);padding:12px;resize:vertical;outline:none;font-size:14px;color:var(--fg)"></textarea>
-        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button type="submit" class="btn btn-accent btn-sm">Post comment</button></div>
+    cbox.innerHTML = `<div class="comments-head"><div><h2>Comments</h2><p>${cs.length ? cs.length + ' comment' + (cs.length === 1 ? '' : 's') + ' on this episode' : 'Start the conversation'}</p></div></div>
+      <form id="commentForm" class="comment-compose">
+        <div class="avatar">${esc((getUser()?.name || 'G')[0].toUpperCase())}</div>
+        <div class="compose-main">
+          <textarea id="commentText" rows="2" placeholder="Share your thoughts on this episode…" aria-label="Your comment"></textarea>
+          <div class="compose-foot"><span class="tiny muted">Posted comments stay in this browser.</span><button type="submit" class="btn btn-accent btn-sm">Post comment</button></div>
+        </div>
       </form>
-      ${cs.length ? cs.map((c) => {
+      <div class="comment-list">${cs.length ? cs.map((c) => {
         const av = c.author?.avatar ? (c.author.avatar.startsWith('/') ? 'https://auth.anikage.cc' + c.author.avatar : c.author.avatar) : '';
-        return `<div class="comment"><div class="avatar">${av ? `<img src="${esc(av)}" alt="" onerror="this.remove()"/>` : esc((c.author?.displayName || '?')[0])}</div>
-          <div class="body"><div class="who"><b>${esc(c.author?.displayName || c.author?.username || 'Guest')}</b>${c.isPinned ? '<span class="pill accent">Pinned</span>' : ''}<span>· ${esc(c.local ? 'just now' : fmtAgo(c.createdAt))}</span></div>
-          <div class="text">${esc(c.content || '')}</div><div class="cmeta"><span>♥ ${c.likeCount || 0}</span><span>Replies ${c.replyCount || 0}</span></div></div></div>`;
-      }).join('') : '<p class="muted">No comments yet for this episode.</p>'}`;
+        return `<article class="comment"><div class="avatar">${av ? `<img src="${esc(av)}" alt="" onerror="this.remove()"/>` : esc((c.author?.displayName || c.author?.username || '?')[0])}</div>
+          <div class="body"><div class="who"><b>${esc(c.author?.displayName || c.author?.username || 'Guest')}</b>${c.isPinned ? '<span class="pill accent">Pinned</span>' : ''}<span class="when">${esc(c.local ? 'just now' : fmtAgo(c.createdAt))}</span></div>
+          <div class="text">${esc(c.content || '')}</div>
+          <div class="cmeta">
+            <span class="cmeta-btn" aria-label="${c.likeCount || 0} likes">${svg('heart')}<span>${c.likeCount || 0}</span></span>
+            <span class="cmeta-btn" aria-label="${c.replyCount || 0} replies">${svg('reply')}Replies${c.replyCount ? ` · ${c.replyCount}` : ''}</span>
+          </div></div></article>`;
+      }).join('') : `<div class="comments-empty">${svg('reply')}<p>No comments yet. Be the first to share a thought.</p></div>`}</div>`;
     $('#commentForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const input = $('#commentText'); const text = input.value.trim(); if (!text) return;
@@ -716,6 +785,11 @@ async function renderWatch(slug, params) {
       paintComments();
       toast('Comment saved locally');
     });
+    $$('.like-btn', cbox).forEach((b) => b.addEventListener('click', () => {
+      const on = b.classList.toggle('on');
+      b.setAttribute('aria-pressed', String(on));
+      const s = b.querySelector('span'); s.textContent = Number(s.textContent) + (on ? 1 : -1);
+    }));
   };
   api(`/api/comments?animeId=${anime.anilistId}&episode=${ep.number}&limit=20&sort=top`).then((d) => { upComments = d.comments || []; paintComments(); }).catch(() => paintComments());
 }
